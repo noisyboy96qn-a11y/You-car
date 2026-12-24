@@ -91,7 +91,7 @@ jobs:
             library="../../artifacts/jniLibs/$abi/libyoucar_adblock.so"
             test -f "$library"
             "$LLVM_READelf" -h "$library" >/dev/null
-            "$LLVM_READelf" -lW "$library" | grep -q '0x4000' || {
+            "$LLVM_READelf" -lW "$library" | grep '0x4000' >/dev/null || {
               echo "::error::$abi library does not have 16 KiB ELF segment alignment"
               exit 1
             }
