@@ -183,6 +183,16 @@ jobs:
             "$RUNNER_TEMP/youcar-decoded" \
             --output "$RUNNER_TEMP/youcar-unsigned.apk"
 
+      - name: Inject bridge DEX into rebuilt APK
+        shell: bash
+        run: |
+          set -euo pipefail
+          DEX_NAME="${ADDED_DEX:?Bridge DEX name was not set}"
+          mkdir -p "$RUNNER_TEMP/dex-inject"
+          cp "$RUNNER_TEMP/$DEX_NAME" "$RUNNER_TEMP/dex-inject/$DEX_NAME"
+          (cd "$RUNNER_TEMP/dex-inject" && zip -q -0 "$RUNNER_TEMP/youcar-unsigned.apk" "$DEX_NAME")
+          unzip -Z1 "$RUNNER_TEMP/youcar-unsigned.apk" | grep -Fx "$DEX_NAME"
+
       - name: Align and sign patched APK
         shell: bash
         run: |
