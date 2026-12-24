@@ -1,11 +1,16 @@
 package com.otonoj1301.ytcar.adblock
 
+import androidx.annotation.Keep
+import java.util.concurrent.locks.ReentrantReadWriteLock
+
 /**
  * Thin Kotlin owner for the native Brave adblock-rust engine.
  *
- * Copy this file into the Android app source tree after restoring the original Gradle project.
- * Calls are synchronized so close()/replaceFilterLists() cannot race with request evaluation.
+ * A read/write lifecycle lock lets request checks continue while Rust compiles a replacement
+ * filter engine. close() takes the exclusive lock so the native handle cannot be freed while
+ * any JNI call is in flight.
  */
+@Keep
 class YouCarAdblock(initialFilterLists: String) : AutoCloseable {
     companion object {
         init {
@@ -13,51 +18,77 @@ class YouCarAdblock(initialFilterLists: String) : AutoCloseable {
         }
     }
 
+    private val lifecycleLock = ReentrantReadWriteLock()
     private var handle: Long = nativeCreateEngine(initialFilterLists)
 
     val isReady: Boolean
-        @Synchronized get() = handle != 0L
+        get() {
+            val lock = lifecycleLock.readLock()
+            lock.lock()
+            return try {
+                handle != 0L
+            } finally {
+                lock.unlock()
+            }
+        }
 
     /**
      * Returns true when the loaded filter rules say this request must be blocked.
-     *
-     * Pass the top-level page URL as sourceUrl when available. WebResourceRequest does not
-     * expose the browser's true resource type, so requestType must be inferred conservatively.
+     * WebResourceRequest does not expose the browser's true resource type, so callers map it
+     * conservatively and pass the current top-level page as sourceUrl when known.
      */
-    @Synchronized
     fun shouldBlock(
         url: String,
         sourceUrl: String,
         requestType: String = "other",
         method: String = "GET",
     ): Boolean {
-        val current = handle
-        if (current == 0L) return false
-        return nativeShouldBlock(current, url, sourceUrl, requestType, method)
-    }
-
-    /**
-     * Compiles a complete replacement ruleset off-lock, then swaps it into the live engine.
-     * Pass all current list contents joined with newline separators.
-     */
-    @Synchronized
-    fun replaceFilterLists(filterLists: String): Boolean {
-        val current = handle
-        if (current == 0L) return false
-        return nativeReplaceFilterLists(current, filterLists)
-    }
-
-    @Synchronized
-    override fun close() {
-        val current = handle
-        if (current != 0L) {
-            handle = 0L
-            nativeDestroyEngine(current)
+        val lock = lifecycleLock.readLock()
+        lock.lock()
+        return try {
+            val current = handle
+            current != 0L && nativeShouldBlock(current, url, sourceUrl, requestType, method)
+        } finally {
+            lock.unlock()
         }
     }
 
+    /**
+     * Compiles a complete replacement ruleset in Rust before swapping it into the live engine.
+     * Concurrent request checks can keep using the previous engine during compilation.
+     */
+    fun replaceFilterLists(filterLists: String): Boolean {
+        val lock = lifecycleLock.readLock()
+        lock.lock()
+        return try {
+            val current = handle
+            current != 0L && nativeReplaceFilterLists(current, filterLists)
+        } finally {
+            lock.unlock()
+        }
+    }
+
+    override fun close() {
+        val lock = lifecycleLock.writeLock()
+        lock.lock()
+        try {
+            val current = handle
+            if (current != 0L) {
+                handle = 0L
+                nativeDestroyEngine(current)
+            }
+        } finally {
+            lock.unlock()
+        }
+    }
+
+    @Keep
     private external fun nativeCreateEngine(filterListText: String): Long
+
+    @Keep
     private external fun nativeReplaceFilterLists(handle: Long, filterListText: String): Boolean
+
+    @Keep
     private external fun nativeShouldBlock(
         handle: Long,
         url: String,
@@ -65,5 +96,7 @@ class YouCarAdblock(initialFilterLists: String) : AutoCloseable {
         requestType: String,
         method: String,
     ): Boolean
+
+    @Keep
     private external fun nativeDestroyEngine(handle: Long)
 }
