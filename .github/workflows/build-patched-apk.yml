@@ -167,11 +167,12 @@ jobs:
             --native-libs artifacts/jniLibs
 
           next_dex=4
-          while [ -f "$DECODED/classes${next_dex}.dex" ]; do
+          while unzip -Z1 YoutubeCar-v17-Personal.apk | grep -Fxq "classes${next_dex}.dex"; do
             next_dex=$((next_dex + 1))
           done
-          cp "$RUNNER_TEMP/youcar-adblock-bridge.dex" "$DECODED/classes${next_dex}.dex"
-          echo "Added bridge code as classes${next_dex}.dex"
+          cp "$RUNNER_TEMP/youcar-adblock-bridge.dex" "$RUNNER_TEMP/classes${next_dex}.dex"
+          echo "ADDED_DEX=classes${next_dex}.dex" >> "$GITHUB_ENV"
+          echo "Prepared bridge DEX as classes${next_dex}.dex for final APK injection"
 
           grep -q 'AdblockRuntime;->initialize' \
             "$DECODED/smali/com/otonoj1301/ytcar/ui/PlayerScreen.smali"
