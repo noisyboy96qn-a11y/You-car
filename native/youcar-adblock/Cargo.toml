@@ -1,0 +1,24 @@
+[package]
+name = "youcar-adblock"
+version = "0.1.0"
+edition = "2024"
+publish = false
+license = "MPL-2.0"
+
+[lib]
+name = "youcar_adblock"
+crate-type = ["cdylib"]
+
+[dependencies]
+adblock = {
+    version = "=0.14.0",
+    default-features = false,
+    features = ["embedded-domain-resolver", "full-regex-handling"],
+}
+jni = "=0.21.1"
+
+[profile.release]
+panic = "abort"
+lto = true
+codegen-units = 1
+strip = "symbols"
