@@ -52,15 +52,28 @@ jobs:
         with:
           targets: aarch64-linux-android,x86_64-linux-android
 
-      - name: Set up Android SDK
-        uses: android-actions/setup-android@v3
-
-      - name: Install Android NDK LTS
+      - name: Configure Android SDK and install NDK LTS
         shell: bash
         run: |
           set -euo pipefail
-          sdkmanager --install "ndk;30.0.16248370"
-          echo "ANDROID_NDK_HOME=$ANDROID_HOME/ndk/30.0.16248370" >> "$GITHUB_ENV"
+          SDK_ROOT="${ANDROID_HOME:-${ANDROID_SDK_ROOT:-/usr/local/lib/android/sdk}}"
+          test -d "$SDK_ROOT/cmdline-tools" || { echo "::error::Android SDK command-line tools not found"; exit 1; }
+
+          SDKMANAGER_DIR="$(find "$SDK_ROOT/cmdline-tools" -mindepth 1 -maxdepth 1 -type d ! -name latest | sort -V | tail -n 1)"
+          if [ -z "$SDKMANAGER_DIR" ] || [ ! -x "$SDKMANAGER_DIR/bin/sdkmanager" ]; then
+            SDKMANAGER_DIR="$SDK_ROOT/cmdline-tools/latest"
+          fi
+          SDKMANAGER="$SDKMANAGER_DIR/bin/sdkmanager"
+          test -x "$SDKMANAGER" || { echo "::error::sdkmanager executable not found"; exit 1; }
+
+          set +o pipefail
+          yes | "$SDKMANAGER" --licenses >/dev/null 2>&1 || true
+          set -o pipefail
+          "$SDKMANAGER" --install "ndk;30.0.16248370"
+
+          echo "ANDROID_HOME=$SDK_ROOT" >> "$GITHUB_ENV"
+          echo "ANDROID_SDK_ROOT=$SDK_ROOT" >> "$GITHUB_ENV"
+          echo "ANDROID_NDK_HOME=$SDK_ROOT/ndk/30.0.16248370" >> "$GITHUB_ENV"
 
       - name: Install cargo-ndk
         run: cargo install cargo-ndk --version 4.1.2 --locked
