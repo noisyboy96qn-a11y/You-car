@@ -177,3 +177,16 @@ Before implementation, add the original Android project (or a source archive) to
 - Android service-worker interception: https://developer.android.com/reference/androidx/webkit/ServiceWorkerClientCompat
 - JADX release used: https://github.com/skylot/jadx/releases/tag/v1.5.7
 - Apktool release used: https://github.com/iBotPeaches/Apktool/releases/tag/v3.0.3
+
+
+## Phase 2 implementation update (2026-12-24)
+
+Added Android integration sources under `android-integration/`:
+
+- process-wide filter-list runtime with cache-first startup and HTTPS refresh;
+- WebView request adapter and optional Service Worker callback;
+- JNI lifecycle lock for concurrent request checks and filter replacement;
+- R8/ProGuard keep rules;
+- exact PlayerScreen/BrowserClient source integration guide in `docs/PHASE-2-WEBVIEW-INTEGRATION.md`.
+
+The current decompiled PlayerScreen source shows the precise interception point, but the original Gradle project is still absent. Therefore the phase 2 adapter has been authored and committed, while the final source merge, Android compile, device playback regression tests, and rebuilt APK remain blocked on restoring the original Android project.
