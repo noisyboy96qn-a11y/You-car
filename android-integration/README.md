@@ -60,3 +60,18 @@ Do not guess media vs script for ambiguous YouTube requests. Unknown requests sh
 6. Return a valid empty WebResourceResponse only for a positive block decision; return null for allow decisions so WebView keeps its existing network path.
 
 Do not use JADX output as the canonical source project. The existing media/player bridge, tab model, cookies and navigation policy must remain unchanged during the first integration patch.
+
+
+## Phase 2 Android-side integration
+
+Phase 2 adds the WebView runtime and adapter:
+
+- `AdblockRuntime.kt` loads cached EasyList/EasyPrivacy rules, refreshes them over HTTPS, and activates new rules without blocking the UI thread.
+- `AdblockWebRequestInterceptor.kt` maps request metadata and supplies a 204 empty response only for Brave block decisions.
+- Service Worker interception is installed only when supported. It uses HTTPS Referer as source context and otherwise fails open.
+- `YouCarAdblock.kt` now uses a read/write lifecycle lock so list compilation does not serialize all request checks.
+- `proguard-rules.pro` preserves JNI method names.
+
+Follow [PHASE-2-WEBVIEW-INTEGRATION.md](../docs/PHASE-2-WEBVIEW-INTEGRATION.md) to add the initializer to PlayerScreen.configureWeb and replace BrowserClient.shouldInterceptRequest.
+
+The decompiled APK confirms the integration location, but this repository still does not contain the original Gradle source project. The Kotlin integration files have not yet been compiled into the app or exercised in a real WebView. Keep the legacy host blocklist as a bootstrap fallback until the first usable filter lists load.
