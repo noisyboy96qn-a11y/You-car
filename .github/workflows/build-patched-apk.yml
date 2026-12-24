@@ -39,10 +39,19 @@ jobs:
         run: |
           set -euo pipefail
           SDK_ROOT="\${ANDROID_HOME:-\${ANDROID_SDK_ROOT:-/usr/local/lib/android/sdk}}"
-          test -d "$SDK_ROOT/cmdline-tools" || {
-            echo "::error::Android SDK command-line tools not found"
-            exit 1
-          }
+          mkdir -p "$SDK_ROOT/cmdline-tools"
+
+          if ! find "$SDK_ROOT/cmdline-tools" -mindepth 2 -maxdepth 2 -type f -name sdkmanager -print -quit | grep -q .; then
+            TOOLS_ZIP="$RUNNER_TEMP/commandlinetools-linux.zip"
+            curl -fsSL \
+              https://dl.google.com/android/repository/commandlinetools-linux-15859902_latest.zip \
+              -o "$TOOLS_ZIP"
+            echo "4e4c464f145a7512b57d088ac6c278c03c9eea610886b35a5e0804e74eedf583  $TOOLS_ZIP" | sha256sum -c -
+            mkdir -p "$RUNNER_TEMP/android-cli"
+            unzip -q "$TOOLS_ZIP" -d "$RUNNER_TEMP/android-cli"
+            mkdir -p "$SDK_ROOT/cmdline-tools/latest"
+            cp -a "$RUNNER_TEMP/android-cli/cmdline-tools/." "$SDK_ROOT/cmdline-tools/latest/"
+          fi
 
           SDKMANAGER_DIR="$(find "$SDK_ROOT/cmdline-tools" -mindepth 1 -maxdepth 1 -type d ! -name latest | sort -V | tail -n 1)"
           if [ -z "$SDKMANAGER_DIR" ] || [ ! -x "$SDKMANAGER_DIR/bin/sdkmanager" ]; then
