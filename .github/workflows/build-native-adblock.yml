@@ -1,0 +1,96 @@
+name: Build Android Brave adblock library
+
+on:
+  push:
+    branches:
+      - main
+    paths:
+      - "native/youcar-adblock/**"
+      - "android-integration/**"
+      - ".github/workflows/build-native-adblock.yml"
+  pull_request:
+    paths:
+      - "native/youcar-adblock/**"
+      - "android-integration/**"
+      - ".github/workflows/build-native-adblock.yml"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  rust-tests:
+    name: Rust unit tests and lint
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Install stable Rust
+        uses: dtolnay/rust-toolchain@stable
+        with:
+          components: rustfmt, clippy
+
+      - name: Check formatting
+        run: cargo fmt --manifest-path native/youcar-adblock/Cargo.toml -- --check
+
+      - name: Run unit tests
+        run: cargo test --manifest-path native/youcar-adblock/Cargo.toml
+
+      - name: Run Clippy
+        run: cargo clippy --manifest-path native/youcar-adblock/Cargo.toml --all-targets -- -D warnings
+
+  android-build:
+    name: Android shared libraries
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Install stable Rust targets
+        uses: dtolnay/rust-toolchain@stable
+        with:
+          targets: aarch64-linux-android,x86_64-linux-android
+
+      - name: Set up Android SDK
+        uses: android-actions/setup-android@v3
+
+      - name: Install Android NDK LTS
+        shell: bash
+        run: |
+          set -euo pipefail
+          sdkmanager --install "ndk;30.0.16248370"
+          echo "ANDROID_NDK_HOME=$ANDROID_HOME/ndk/30.0.16248370" >> "$GITHUB_ENV"
+
+      - name: Install cargo-ndk
+        run: cargo install cargo-ndk --version 4.1.2 --locked
+
+      - name: Build arm64-v8a and x86_64
+        run: |
+          cargo ndk \
+            -t arm64-v8a \
+            -t x86_64 \
+            -p 28 \
+            -o artifacts/jniLibs \
+            build \
+            --manifest-path native/youcar-adblock/Cargo.toml \
+            --release
+
+      - name: Verify Android ELF outputs
+        shell: bash
+        run: |
+          set -euo pipefail
+          LLVM_READelf="$ANDROID_NDK_HOME/toolchains/llvm/prebuilt/linux-x86_64/bin/llvm-readelf"
+          test -f artifacts/jniLibs/arm64-v8a/libyoucar_adblock.so
+          test -f artifacts/jniLibs/x86_64/libyoucar_adblock.so
+          "$LLVM_READelf" -h artifacts/jniLibs/arm64-v8a/libyoucar_adblock.so | grep -E 'Machine:.*AArch64'
+          "$LLVM_READelf" -h artifacts/jniLibs/x86_64/libyoucar_adblock.so | grep -E 'Machine:.*X86-64'
+
+      - name: Upload native libraries
+        uses: actions/upload-artifact@v4
+        with:
+          name: youcar-adblock-android-${{ github.run_number }}
+          path: artifacts/jniLibs/
+          if-no-files-found: error
+          compression-level: 6
+          retention-days: 30
