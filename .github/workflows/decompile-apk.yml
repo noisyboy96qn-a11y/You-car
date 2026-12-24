@@ -52,17 +52,19 @@ jobs:
             unzip -Z1 analysis/input.apk | tee analysis/apk-entries.txt
             echo
             echo "DEX files:"
-            unzip -Z1 analysis/input.apk | grep -E '(^|/)classes([0-9]+)?\\.dex$' || true
+            unzip -Z1 analysis/input.apk | grep -E '(^|/)classes([0-9]+)?\.dex$' || true
             echo
             echo "Native libraries:"
-            unzip -Z1 analysis/input.apk | grep -E '^lib/[^/]+/[^/]+\\.so$' || true
+            unzip -Z1 analysis/input.apk | grep -E '^lib/[^/]+/[^/]+\.so$' || true
           } > analysis/metadata.txt
 
       - name: Install JADX CLI 1.5.7
         shell: bash
         run: |
           set -euo pipefail
-          curl -fsSL             https://github.com/skylot/jadx/releases/download/v1.5.7/jadx-1.5.7.zip             -o "$RUNNER_TEMP/jadx.zip"
+          curl -fsSL \
+            https://github.com/skylot/jadx/releases/download/v1.5.7/jadx-1.5.7.zip \
+            -o "$RUNNER_TEMP/jadx.zip"
           echo "1755e4242ade71a077438723689f404079592ec7764a3a0572f98fef94ebcbf3  $RUNNER_TEMP/jadx.zip" | sha256sum -c -
           mkdir -p "$RUNNER_TEMP/jadx"
           unzip -q "$RUNNER_TEMP/jadx.zip" -d "$RUNNER_TEMP/jadx"
@@ -72,7 +74,9 @@ jobs:
         shell: bash
         run: |
           set -euo pipefail
-          curl -fsSL             https://github.com/iBotPeaches/Apktool/releases/download/v3.0.3/apktool_3.0.3.jar             -o "$RUNNER_TEMP/apktool.jar"
+          curl -fsSL \
+            https://github.com/iBotPeaches/Apktool/releases/download/v3.0.3/apktool_3.0.3.jar \
+            -o "$RUNNER_TEMP/apktool.jar"
           echo "dbf930b076c6b9be08d57c449cacefc3bdd6b71ebd59b3066fc0e1f5b14f9423  $RUNNER_TEMP/apktool.jar" | sha256sum -c -
           java -jar "$RUNNER_TEMP/apktool.jar" --version
 
@@ -122,7 +126,7 @@ jobs:
             echo
             echo "## Package / framework hints"
             echo
-            grep -RIlE 'androidx\\.webkit|android\\.webkit\\.WebView|org\\.apache\\.cordova|io\\.flutter|com\\.facebook\\.react|capacitor' analysis/jadx/sources 2>/dev/null | head -200 || true
+            grep -RIlE 'androidx\.webkit|android\.webkit\.WebView|org\.apache\.cordova|io\.flutter|com\.facebook\.react|capacitor' analysis/jadx/sources 2>/dev/null | head -200 || true
           } > analysis/REPORT.md
 
           cat > analysis/README.txt <<'EOF'
