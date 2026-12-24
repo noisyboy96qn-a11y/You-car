@@ -1,0 +1,233 @@
+name: Build patched You-car APK with Brave adblock
+
+on:
+  workflow_dispatch:
+  push:
+    branches:
+      - main
+    paths:
+      - "apk-patch/**"
+      - "native/youcar-adblock/**"
+      - "YoutubeCar-v17-Personal.apk"
+      - ".github/workflows/build-patched-apk.yml"
+
+permissions:
+  contents: read
+
+jobs:
+  build-patched-apk:
+    name: Decode, patch, rebuild and sign APK
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Set up Java
+        uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: "21"
+
+      - name: Install Rust Android targets
+        uses: dtolnay/rust-toolchain@stable
+        with:
+          targets: aarch64-linux-android,x86_64-linux-android
+
+      - name: Configure Android SDK, build tools and NDK
+        shell: bash
+        run: |
+          set -euo pipefail
+          SDK_ROOT="\${ANDROID_HOME:-\${ANDROID_SDK_ROOT:-/usr/local/lib/android/sdk}}"
+          test -d "$SDK_ROOT/cmdline-tools" || {
+            echo "::error::Android SDK command-line tools not found"
+            exit 1
+          }
+
+          SDKMANAGER_DIR="$(find "$SDK_ROOT/cmdline-tools" -mindepth 1 -maxdepth 1 -type d ! -name latest | sort -V | tail -n 1)"
+          if [ -z "$SDKMANAGER_DIR" ] || [ ! -x "$SDKMANAGER_DIR/bin/sdkmanager" ]; then
+            SDKMANAGER_DIR="$SDK_ROOT/cmdline-tools/latest"
+          fi
+          SDKMANAGER="$SDKMANAGER_DIR/bin/sdkmanager"
+          test -x "$SDKMANAGER" || {
+            echo "::error::sdkmanager executable not found"
+            exit 1
+          }
+
+          set +o pipefail
+          yes | "$SDKMANAGER" --licenses >/dev/null 2>&1 || true
+          set -o pipefail
+          "$SDKMANAGER" --install \
+            "platforms;android-36" \
+            "build-tools;36.0.0" \
+            "ndk;30.0.16248370"
+
+          echo "ANDROID_HOME=$SDK_ROOT" >> "$GITHUB_ENV"
+          echo "ANDROID_SDK_ROOT=$SDK_ROOT" >> "$GITHUB_ENV"
+          echo "ANDROID_NDK_HOME=$SDK_ROOT/ndk/30.0.16248370" >> "$GITHUB_ENV"
+          echo "ANDROID_NDK_ROOT=$SDK_ROOT/ndk/30.0.16248370" >> "$GITHUB_ENV"
+
+      - name: Build Brave adblock native libraries
+        shell: bash
+        working-directory: native/youcar-adblock
+        run: |
+          set -euo pipefail
+          cargo install cargo-ndk --version 4.1.2 --locked
+          cargo ndk \
+            -t arm64-v8a \
+            -t x86_64 \
+            -P 28 \
+            -o ../../artifacts/jniLibs \
+            build \
+            --release
+
+          LLVM_READelf="$ANDROID_NDK_HOME/toolchains/llvm/prebuilt/linux-x86_64/bin/llvm-readelf"
+          for abi in arm64-v8a x86_64; do
+            library="../../artifacts/jniLibs/$abi/libyoucar_adblock.so"
+            test -f "$library"
+            "$LLVM_READelf" -h "$library" >/dev/null
+            "$LLVM_READelf" -lW "$library" | grep -q '0x4000' || {
+              echo "::error::$abi library does not have 16 KiB ELF segment alignment"
+              exit 1
+            }
+          done
+
+      - name: Download Apktool 3.0.3
+        shell: bash
+        run: |
+          set -euo pipefail
+          curl -fsSL \
+            https://github.com/iBotPeaches/Apktool/releases/download/v3.0.3/apktool_3.0.3.jar \
+            -o "$RUNNER_TEMP/apktool.jar"
+          echo "dbf930b076c6b9be08d57c449cacefc3bdd6b71ebd59b3066fc0e1f5b14f9423  $RUNNER_TEMP/apktool.jar" | sha256sum -c -
+          java -jar "$RUNNER_TEMP/apktool.jar" --version
+
+      - name: Decode original APK
+        shell: bash
+        run: |
+          set -euo pipefail
+          test -f YoutubeCar-v17-Personal.apk
+          java -jar "$RUNNER_TEMP/apktool.jar" d \
+            --force \
+            --output "$RUNNER_TEMP/youcar-decoded" \
+            YoutubeCar-v17-Personal.apk
+
+      - name: Compile Android bridge classes into an additional DEX
+        shell: bash
+        run: |
+          set -euo pipefail
+          WEBKIT_AAR="$RUNNER_TEMP/webkit-1.14.0.aar"
+          WEBKIT_DIR="$RUNNER_TEMP/webkit"
+          WEBKIT_JAR="$RUNNER_TEMP/webkit-classes.jar"
+          CLASSES_DIR="$RUNNER_TEMP/apk-patch-classes"
+          DEX_DIR="$RUNNER_TEMP/apk-patch-dex"
+          ANDROID_JAR="$ANDROID_HOME/platforms/android-36/android.jar"
+          BUILD_TOOLS="$ANDROID_HOME/build-tools/36.0.0"
+
+          curl -fsSL \
+            https://dl.google.com/dl/android/maven2/androidx/webkit/webkit/1.14.0/webkit-1.14.0.aar \
+            -o "$WEBKIT_AAR"
+          mkdir -p "$WEBKIT_DIR" "$CLASSES_DIR" "$DEX_DIR"
+          unzip -q "$WEBKIT_AAR" classes.jar -d "$WEBKIT_DIR"
+          cp "$WEBKIT_DIR/classes.jar" "$WEBKIT_JAR"
+
+          javac -source 8 -target 8 \
+            -Xlint:-options \
+            -classpath "$ANDROID_JAR:$WEBKIT_JAR" \
+            -d "$CLASSES_DIR" \
+            $(find apk-patch/src -name '*.java' -print)
+
+          jar --create \
+            --file "$RUNNER_TEMP/youcar-adblock-bridge.jar" \
+            -C "$CLASSES_DIR" .
+
+          "$BUILD_TOOLS/d8" \
+            --min-api 28 \
+            --lib "$ANDROID_JAR" \
+            --classpath "$WEBKIT_JAR" \
+            --output "$DEX_DIR" \
+            "$RUNNER_TEMP/youcar-adblock-bridge.jar"
+
+          test -s "$DEX_DIR/classes.dex"
+          cp "$DEX_DIR/classes.dex" "$RUNNER_TEMP/youcar-adblock-bridge.dex"
+
+      - name: Apply Smali hooks and add native libraries
+        shell: bash
+        run: |
+          set -euo pipefail
+          DECODED="$RUNNER_TEMP/youcar-decoded"
+
+          python3 apk-patch/patch_apk.py \
+            --decoded "$DECODED" \
+            --native-libs artifacts/jniLibs
+
+          next_dex=4
+          while [ -f "$DECODED/classes\${next_dex}.dex" ]; do
+            next_dex=$((next_dex + 1))
+          done
+          cp "$RUNNER_TEMP/youcar-adblock-bridge.dex" "$DECODED/classes\${next_dex}.dex"
+          echo "Added bridge code as classes\${next_dex}.dex"
+
+          grep -q 'AdblockRuntime;->initialize' \
+            "$DECODED/smali/com/otonoj1301/ytcar/ui/PlayerScreen.smali"
+          grep -q 'AdblockWebRequestInterceptor;->intercept' \
+            "$DECODED/smali/com/otonoj1301/ytcar/ui/PlayerScreen\$BrowserClient.smali"
+          test -s "$DECODED/lib/arm64-v8a/libyoucar_adblock.so"
+          test -s "$DECODED/lib/x86_64/libyoucar_adblock.so"
+
+      - name: Rebuild APK
+        shell: bash
+        run: |
+          set -euo pipefail
+          java -jar "$RUNNER_TEMP/apktool.jar" b \
+            "$RUNNER_TEMP/youcar-decoded" \
+            --output "$RUNNER_TEMP/youcar-unsigned.apk"
+
+      - name: Align and sign patched APK
+        shell: bash
+        run: |
+          set -euo pipefail
+          BUILD_TOOLS="$ANDROID_HOME/build-tools/36.0.0"
+
+          "$BUILD_TOOLS/zipalign" -P 16 -f 4 \
+            "$RUNNER_TEMP/youcar-unsigned.apk" \
+            "$RUNNER_TEMP/youcar-aligned.apk"
+
+          keytool -genkeypair -v \
+            -keystore "$RUNNER_TEMP/youcar-patch-signing.jks" \
+            -storepass android \
+            -keypass android \
+            -alias youcar-patch \
+            -keyalg RSA \
+            -keysize 2048 \
+            -validity 10000 \
+            -dname "CN=You-car Patched Build, O=Local APK Patch, C=VN"
+
+          "$BUILD_TOOLS/apksigner" sign \
+            --ks "$RUNNER_TEMP/youcar-patch-signing.jks" \
+            --ks-key-alias youcar-patch \
+            --ks-pass pass:android \
+            --key-pass pass:android \
+            --out "$RUNNER_TEMP/You-car-Brave-Adblock.apk" \
+            "$RUNNER_TEMP/youcar-aligned.apk"
+
+          "$BUILD_TOOLS/zipalign" -c -P 16 -v 4 \
+            "$RUNNER_TEMP/You-car-Brave-Adblock.apk"
+          "$BUILD_TOOLS/apksigner" verify --verbose --print-certs \
+            "$RUNNER_TEMP/You-car-Brave-Adblock.apk" \
+            | tee "$RUNNER_TEMP/apk-signature-report.txt"
+
+          sha256sum "$RUNNER_TEMP/You-car-Brave-Adblock.apk" \
+            | tee "$RUNNER_TEMP/apk-sha256.txt"
+
+      - name: Upload patched APK
+        uses: actions/upload-artifact@v4
+        with:
+          name: you-car-brave-adblock-apk-\${{ github.run_number }}
+          path: |
+            \${{ runner.temp }}/You-car-Brave-Adblock.apk
+            \${{ runner.temp }}/apk-signature-report.txt
+            \${{ runner.temp }}/apk-sha256.txt
+          if-no-files-found: error
+          compression-level: 0
+          retention-days: 30
