@@ -39,23 +39,23 @@ jobs:
           APK_PATH="${APK_PATH:-YoutubeCar-v17-Personal.apk}"
           test -f "$APK_PATH" || { echo "::error::APK not found: $APK_PATH"; exit 1; }
           mkdir -p analysis
-          cp "$APK_PATH" analysis/input.apk
+          cp "$APK_PATH" "$RUNNER_TEMP/input.apk"
           {
             echo "APK: $APK_PATH"
             echo "SHA-256:"
-            sha256sum analysis/input.apk
+            sha256sum "$RUNNER_TEMP/input.apk"
             echo
             echo "File information:"
-            file analysis/input.apk
+            file "$RUNNER_TEMP/input.apk"
             echo
             echo "APK entries:"
-            unzip -Z1 analysis/input.apk | tee analysis/apk-entries.txt
+            unzip -Z1 "$RUNNER_TEMP/input.apk" | tee analysis/apk-entries.txt
             echo
             echo "DEX files:"
-            unzip -Z1 analysis/input.apk | grep -E '(^|/)classes([0-9]+)?\.dex$' || true
+            unzip -Z1 "$RUNNER_TEMP/input.apk" | grep -E '(^|/)classes([0-9]+)?\.dex$' || true
             echo
             echo "Native libraries:"
-            unzip -Z1 analysis/input.apk | grep -E '^lib/[^/]+/[^/]+\.so$' || true
+            unzip -Z1 "$RUNNER_TEMP/input.apk" | grep -E '^lib/[^/]+/[^/]+\.so$' || true
           } > analysis/metadata.txt
 
       - name: Install JADX CLI 1.5.7
@@ -84,12 +84,24 @@ jobs:
         shell: bash
         run: |
           set -euo pipefail
-          "$RUNNER_TEMP/jadx/bin/jadx" \
+          if "$RUNNER_TEMP/jadx/bin/jadx" \
             --deobf \
             --show-bad-code \
             --threads-count 2 \
             -d analysis/jadx \
-            analysis/input.apk 2>&1 | tee analysis/jadx.log
+            "$RUNNER_TEMP/input.apk" > analysis/jadx.log 2>&1; then
+            echo "JADX completed successfully."
+            echo "0" > analysis/jadx_exit_code.txt
+          else
+            status=$?
+            echo "$status" > analysis/jadx_exit_code.txt
+            echo "JADX exited with status $status; retaining partial output and continuing."
+            tail -n 100 analysis/jadx.log || true
+            if [ "$status" -ne 3 ]; then
+              exit "$status"
+            fi
+          fi
+          test -d analysis/jadx || { echo "::error::JADX produced no output directory"; exit 1; }
 
       - name: Decode manifest, resources and smali with Apktool
         shell: bash
@@ -98,9 +110,10 @@ jobs:
           java -jar "$RUNNER_TEMP/apktool.jar" d \
             --force \
             --output analysis/apktool \
-            analysis/input.apk 2>&1 | tee analysis/apktool.log
+            "$RUNNER_TEMP/input.apk" 2>&1 | tee analysis/apktool.log
 
       - name: Build analysis index
+        if: always()
         shell: bash
         run: |
           set -euo pipefail
@@ -111,6 +124,7 @@ jobs:
             echo "- Commit: $GITHUB_SHA"
             echo "- JADX: 1.5.7"
             echo "- Apktool: 3.0.3"
+            echo "- JADX exit code: $(cat analysis/jadx_exit_code.txt 2>/dev/null || echo unavailable)"
             echo
             echo "## Android manifest"
             echo
@@ -122,7 +136,7 @@ jobs:
             echo
             echo "## Top-level APK files"
             echo
-            sed -n '1,240p' analysis/apk-entries.txt
+            sed -n '1,240p' analysis/apk-entries.txt 2>/dev/null || true
             echo
             echo "## Package / framework hints"
             echo
@@ -130,18 +144,19 @@ jobs:
           } > analysis/REPORT.md
 
           cat > analysis/README.txt <<'EOF'
-          This folder was generated from the APK for compatibility and integration analysis.
+          Generated from the APK for compatibility and integration analysis.
           JADX output is reconstructed source and may contain decompilation errors.
+          JADX exit code 3 means some classes could not be fully decompiled; inspect jadx.log.
           Apktool output contains decoded resources, manifest and smali.
-          Neither output is the original project source; use the original source repository
-          for implementation once it becomes available.
+          This is not the original Android project source or a reproducible Gradle project.
           EOF
 
       - name: Upload decompilation artifact
+        if: always()
         uses: actions/upload-artifact@v4
         with:
           name: you-car-apk-decompiled-${{ github.run_number }}
           path: analysis/
-          if-no-files-found: error
+          if-no-files-found: warn
           compression-level: 6
           retention-days: 7
