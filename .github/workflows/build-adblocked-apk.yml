@@ -106,7 +106,7 @@ jobs:
           mkdir -p build/java-classes build/dex
           mapfile -t JAVA_SOURCES < <(find apk-patch/src -type f -name '*.java' | sort)
           test "${#JAVA_SOURCES[@]}" -eq 3
-          javac -source 8 -target 8 -bootclasspath "$ANDROID_JAR" \
+          javac -source 8 -target 8 -Xlint:-options \
             -classpath "$ANDROID_JAR:$WEBKIT_DIR/classes.jar" \
             -d build/java-classes "${JAVA_SOURCES[@]}"
           jar --create --file build/adblock-helpers.jar -C build/java-classes .
