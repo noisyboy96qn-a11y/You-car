@@ -38,7 +38,7 @@ jobs:
         shell: bash
         run: |
           set -euo pipefail
-          SDK_ROOT="\${ANDROID_HOME:-\${ANDROID_SDK_ROOT:-/usr/local/lib/android/sdk}}"
+          SDK_ROOT="${ANDROID_HOME:-${ANDROID_SDK_ROOT:-/usr/local/lib/android/sdk}}"
           mkdir -p "$SDK_ROOT/cmdline-tools"
 
           if [ ! -x "$SDK_ROOT/cmdline-tools/latest/bin/sdkmanager" ]; then
@@ -167,11 +167,11 @@ jobs:
             --native-libs artifacts/jniLibs
 
           next_dex=4
-          while [ -f "$DECODED/classes\${next_dex}.dex" ]; do
+          while [ -f "$DECODED/classes${next_dex}.dex" ]; do
             next_dex=$((next_dex + 1))
           done
-          cp "$RUNNER_TEMP/youcar-adblock-bridge.dex" "$DECODED/classes\${next_dex}.dex"
-          echo "Added bridge code as classes\${next_dex}.dex"
+          cp "$RUNNER_TEMP/youcar-adblock-bridge.dex" "$DECODED/classes${next_dex}.dex"
+          echo "Added bridge code as classes${next_dex}.dex"
 
           grep -q 'AdblockRuntime;->initialize' \
             "$DECODED/smali/com/otonoj1301/ytcar/ui/PlayerScreen.smali"
@@ -238,11 +238,11 @@ jobs:
       - name: Upload patched APK
         uses: actions/upload-artifact@v4
         with:
-          name: you-car-brave-adblock-apk-\${{ github.run_number }}
+          name: you-car-brave-adblock-apk-${{ github.run_number }}
           path: |
-            \${{ runner.temp }}/You-car-Brave-Adblock.apk
-            \${{ runner.temp }}/apk-signature-report.txt
-            \${{ runner.temp }}/apk-sha256.txt
+            ${{ runner.temp }}/You-car-Brave-Adblock.apk
+            ${{ runner.temp }}/apk-signature-report.txt
+            ${{ runner.temp }}/apk-sha256.txt
           if-no-files-found: error
           compression-level: 0
           retention-days: 30
