@@ -123,7 +123,7 @@ jobs:
         shell: bash
         run: |
           set -euo pipefail
-          java -jar "$RUNNER_TEMP/apktool.jar" b build/decoded --use-aapt2 --output build/You-car-unsigned.apk
+          java -jar "$RUNNER_TEMP/apktool.jar" b build/decoded --output build/You-car-unsigned.apk
           test -s build/You-car-unsigned.apk
           mkdir -p build/dex-inject
           cp build/decoded-classes4.dex build/dex-inject/classes4.dex
