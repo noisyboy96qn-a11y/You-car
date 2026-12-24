@@ -1,0 +1,143 @@
+name: Decompile APK for integration analysis
+
+on:
+  workflow_dispatch:
+    inputs:
+      apk_path:
+        description: "APK path relative to the repository root"
+        required: true
+        default: "YoutubeCar-v17-Personal.apk"
+  push:
+    branches:
+      - main
+    paths:
+      - ".github/workflows/decompile-apk.yml"
+
+permissions:
+  contents: read
+
+jobs:
+  decompile:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Set up Java
+        uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: "21"
+
+      - name: Validate APK and collect metadata
+        env:
+          APK_PATH: ${{ github.event.inputs.apk_path || 'YoutubeCar-v17-Personal.apk' }}
+        shell: bash
+        run: |
+          set -euo pipefail
+          APK_PATH="${APK_PATH:-YoutubeCar-v17-Personal.apk}"
+          test -f "$APK_PATH" || { echo "::error::APK not found: $APK_PATH"; exit 1; }
+          mkdir -p analysis
+          cp "$APK_PATH" analysis/input.apk
+          {
+            echo "APK: $APK_PATH"
+            echo "SHA-256:"
+            sha256sum analysis/input.apk
+            echo
+            echo "File information:"
+            file analysis/input.apk
+            echo
+            echo "APK entries:"
+            unzip -Z1 analysis/input.apk | tee analysis/apk-entries.txt
+            echo
+            echo "DEX files:"
+            unzip -Z1 analysis/input.apk | grep -E '(^|/)classes([0-9]+)?\\.dex$' || true
+            echo
+            echo "Native libraries:"
+            unzip -Z1 analysis/input.apk | grep -E '^lib/[^/]+/[^/]+\\.so$' || true
+          } > analysis/metadata.txt
+
+      - name: Install JADX CLI 1.5.7
+        shell: bash
+        run: |
+          set -euo pipefail
+          curl -fsSL             https://github.com/skylot/jadx/releases/download/v1.5.7/jadx-1.5.7.zip             -o "$RUNNER_TEMP/jadx.zip"
+          echo "1755e4242ade71a077438723689f404079592ec7764a3a0572f98fef94ebcbf3  $RUNNER_TEMP/jadx.zip" | sha256sum -c -
+          mkdir -p "$RUNNER_TEMP/jadx"
+          unzip -q "$RUNNER_TEMP/jadx.zip" -d "$RUNNER_TEMP/jadx"
+          "$RUNNER_TEMP/jadx/bin/jadx" --version
+
+      - name: Install Apktool 3.0.3
+        shell: bash
+        run: |
+          set -euo pipefail
+          curl -fsSL             https://github.com/iBotPeaches/Apktool/releases/download/v3.0.3/apktool_3.0.3.jar             -o "$RUNNER_TEMP/apktool.jar"
+          echo "dbf930b076c6b9be08d57c449cacefc3bdd6b71ebd59b3066fc0e1f5b14f9423  $RUNNER_TEMP/apktool.jar" | sha256sum -c -
+          java -jar "$RUNNER_TEMP/apktool.jar" --version
+
+      - name: Decompile Java and Kotlin bytecode with JADX
+        shell: bash
+        run: |
+          set -euo pipefail
+          "$RUNNER_TEMP/jadx/bin/jadx" \
+            --deobf \
+            --show-bad-code \
+            --threads-count 2 \
+            -d analysis/jadx \
+            analysis/input.apk 2>&1 | tee analysis/jadx.log
+
+      - name: Decode manifest, resources and smali with Apktool
+        shell: bash
+        run: |
+          set -euo pipefail
+          java -jar "$RUNNER_TEMP/apktool.jar" d \
+            --force \
+            --output analysis/apktool \
+            analysis/input.apk 2>&1 | tee analysis/apktool.log
+
+      - name: Build analysis index
+        shell: bash
+        run: |
+          set -euo pipefail
+          {
+            echo "# APK decompilation report"
+            echo
+            echo "- Generated at: $(date -u --iso-8601=seconds)"
+            echo "- Commit: $GITHUB_SHA"
+            echo "- JADX: 1.5.7"
+            echo "- Apktool: 3.0.3"
+            echo
+            echo "## Android manifest"
+            echo
+            if [ -f analysis/apktool/AndroidManifest.xml ]; then
+              echo '~~~xml'
+              sed -n '1,240p' analysis/apktool/AndroidManifest.xml
+              echo '~~~'
+            fi
+            echo
+            echo "## Top-level APK files"
+            echo
+            sed -n '1,240p' analysis/apk-entries.txt
+            echo
+            echo "## Package / framework hints"
+            echo
+            grep -RIlE 'androidx\\.webkit|android\\.webkit\\.WebView|org\\.apache\\.cordova|io\\.flutter|com\\.facebook\\.react|capacitor' analysis/jadx/sources 2>/dev/null | head -200 || true
+          } > analysis/REPORT.md
+
+          cat > analysis/README.txt <<'EOF'
+          This folder was generated from the APK for compatibility and integration analysis.
+          JADX output is reconstructed source and may contain decompilation errors.
+          Apktool output contains decoded resources, manifest and smali.
+          Neither output is the original project source; use the original source repository
+          for implementation once it becomes available.
+          EOF
+
+      - name: Upload decompilation artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: you-car-apk-decompiled-${{ github.run_number }}
+          path: analysis/
+          if-no-files-found: error
+          compression-level: 6
+          retention-days: 7
