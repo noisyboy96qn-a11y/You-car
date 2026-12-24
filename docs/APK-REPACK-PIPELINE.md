@@ -4,14 +4,14 @@ This repository does not contain the original Android Gradle project. The Phase 
 
 ## What the workflow does
 
-The GitHub Actions workflow `.github/workflows/build-adblocked-apk.yml`:
+The GitHub Actions workflow `.github/workflows/build-patched-apk.yml`:
 
 1. Builds the Brave `adblock-rust` JNI library for `arm64-v8a` and `x86_64`.
 2. Decodes `YoutubeCar-v17-Personal.apk` with Apktool 3.0.3.
 3. Applies the WebView hook and marks `BrowserTab.currentPageUrl` volatile using `apk-patch/patch_apk.py`.
 4. Compiles the Java JNI/runtime/interceptor adapters in `apk-patch/src` against Android API 36 and the APK's AndroidX WebKit version (1.14.0), then converts them to an additional DEX file.
 5. Rebuilds the APK, adds the additional DEX, aligns native libraries and signs a test APK.
-6. Uploads `You-car-BraveAdblock-test.apk` and `SHA256SUMS.txt` as the workflow artifact.
+6. Uploads `You-car-Brave-Adblock.apk`, `apk-signature-report.txt` and `apk-sha256.txt` as the workflow artifact.
 
 The app's existing package ID and app resources are retained. The existing four-host blocklist remains as a bootstrap fallback until EasyList/EasyPrivacy rules are available. Once Brave is ready, a non-blocked request is allowed through to WebView without applying the legacy blocklist afterward, so filter exceptions are respected.
 
