@@ -41,7 +41,7 @@ jobs:
           SDK_ROOT="\${ANDROID_HOME:-\${ANDROID_SDK_ROOT:-/usr/local/lib/android/sdk}}"
           mkdir -p "$SDK_ROOT/cmdline-tools"
 
-          if ! find "$SDK_ROOT/cmdline-tools" -mindepth 2 -maxdepth 2 -type f -name sdkmanager -print -quit | grep -q .; then
+          if [ ! -x "$SDK_ROOT/cmdline-tools/latest/bin/sdkmanager" ]; then
             TOOLS_ZIP="$RUNNER_TEMP/commandlinetools-linux.zip"
             curl -fsSL \
               https://dl.google.com/android/repository/commandlinetools-linux-15859902_latest.zip \
@@ -53,13 +53,9 @@ jobs:
             cp -a "$RUNNER_TEMP/android-cli/cmdline-tools/." "$SDK_ROOT/cmdline-tools/latest/"
           fi
 
-          SDKMANAGER_DIR="$(find "$SDK_ROOT/cmdline-tools" -mindepth 1 -maxdepth 1 -type d ! -name latest | sort -V | tail -n 1)"
-          if [ -z "$SDKMANAGER_DIR" ] || [ ! -x "$SDKMANAGER_DIR/bin/sdkmanager" ]; then
-            SDKMANAGER_DIR="$SDK_ROOT/cmdline-tools/latest"
-          fi
-          SDKMANAGER="$SDKMANAGER_DIR/bin/sdkmanager"
+          SDKMANAGER="$SDK_ROOT/cmdline-tools/latest/bin/sdkmanager"
           test -x "$SDKMANAGER" || {
-            echo "::error::sdkmanager executable not found"
+            echo "::error::sdkmanager executable not found at $SDKMANAGER"
             exit 1
           }
 
