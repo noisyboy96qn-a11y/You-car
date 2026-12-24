@@ -55,16 +55,17 @@ jobs:
           echo "ANDROID_BUILD_TOOLS=$SDK_ROOT/build-tools/36.0.0" >> "$GITHUB_ENV"
 
       - name: Build native Brave engine for arm64-v8a and x86_64
+        working-directory: native/youcar-adblock
         shell: bash
         run: |
           set -euo pipefail
           cargo install cargo-ndk --version 4.1.2 --locked
-          mkdir -p build/native
-          cargo ndk -t arm64-v8a -t x86_64 -P 28 -o build/native build --manifest-path native/youcar-adblock/Cargo.toml --release
-          test -s build/native/arm64-v8a/libyoucar_adblock.so
-          test -s build/native/x86_64/libyoucar_adblock.so
-          "$ANDROID_NDK_HOME/toolchains/llvm/prebuilt/linux-x86_64/bin/llvm-readelf" -h build/native/arm64-v8a/libyoucar_adblock.so | grep -E 'Machine:.*AArch64'
-          "$ANDROID_NDK_HOME/toolchains/llvm/prebuilt/linux-x86_64/bin/llvm-readelf" -h build/native/x86_64/libyoucar_adblock.so | grep -E 'Machine:.*X86-64'
+          mkdir -p ../../build/native
+          cargo ndk -t arm64-v8a -t x86_64 -P 28 -o ../../build/native build --release
+          test -s ../../build/native/arm64-v8a/libyoucar_adblock.so
+          test -s ../../build/native/x86_64/libyoucar_adblock.so
+          "$ANDROID_NDK_HOME/toolchains/llvm/prebuilt/linux-x86_64/bin/llvm-readelf" -h ../../build/native/arm64-v8a/libyoucar_adblock.so | grep -E 'Machine:.*AArch64'
+          "$ANDROID_NDK_HOME/toolchains/llvm/prebuilt/linux-x86_64/bin/llvm-readelf" -h ../../build/native/x86_64/libyoucar_adblock.so | grep -E 'Machine:.*X86-64'
 
       - name: Download Apktool 3.0.3
         shell: bash
