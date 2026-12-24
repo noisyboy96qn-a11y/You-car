@@ -63,11 +63,15 @@ public final class AdblockRuntime {
             )
     );
 
-    private static final ExecutorService WORKER = Executors.newSingleThreadExecutor(runnable -> {
-        Thread thread = new Thread(runnable, "youcar-adblock-updater");
-        thread.setDaemon(true);
-        return thread;
-    });
+    private static final ExecutorService WORKER = Executors.newSingleThreadExecutor(
+            new java.util.concurrent.ThreadFactory() {
+                @Override
+                public Thread newThread(Runnable runnable) {
+                    Thread thread = new Thread(runnable, "youcar-adblock-updater");
+                    thread.setDaemon(true);
+                    return thread;
+                }
+            });
 
     private static volatile YouCarAdblock engine;
     private static volatile boolean initialized;
@@ -86,23 +90,27 @@ public final class AdblockRuntime {
 
         installServiceWorkerClientIfSupported();
 
-        WORKER.execute(() -> {
-            Context app = appContext;
-            if (app == null) return;
+        WORKER.execute(new Runnable() {
+            @Override
+            public void run() {
+                Context app = appContext;
+                if (app == null) return;
 
-            List<String> cached = loadCachedLists(app);
-            if (!cached.isEmpty()) activateRules(cached);
+                List<String> cached = loadCachedLists(app);
+                if (!cached.isEmpty()) activateRules(cached);
 
-            SharedPreferences preferences = app.getSharedPreferences(PREFS, Context.MODE_PRIVATE);
-            long lastAttempt = preferences.getLong("last_refresh_attempt", 0L);
-            boolean shouldRefresh = cached.isEmpty()
-                    || System.currentTimeMillis() - lastAttempt >= REFRESH_INTERVAL_MS;
+                SharedPreferences preferences =
+                        app.getSharedPreferences(PREFS, Context.MODE_PRIVATE);
+                long lastAttempt = preferences.getLong("last_refresh_attempt", 0L);
+                boolean shouldRefresh = cached.isEmpty()
+                        || System.currentTimeMillis() - lastAttempt >= REFRESH_INTERVAL_MS;
 
-            if (shouldRefresh) {
-                preferences.edit()
-                        .putLong("last_refresh_attempt", System.currentTimeMillis())
-                        .apply();
-                refreshSubscriptions(app);
+                if (shouldRefresh) {
+                    preferences.edit()
+                            .putLong("last_refresh_attempt", System.currentTimeMillis())
+                            .apply();
+                    refreshSubscriptions(app);
+                }
             }
         });
     }
