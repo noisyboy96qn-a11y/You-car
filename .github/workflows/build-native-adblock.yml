@@ -79,14 +79,14 @@ jobs:
         run: cargo install cargo-ndk --version 4.1.2 --locked
 
       - name: Build arm64-v8a and x86_64
+        working-directory: native/youcar-adblock
         run: |
           cargo ndk \
             -t arm64-v8a \
             -t x86_64 \
             -p 28 \
-            -o artifacts/jniLibs \
+            -o ../../artifacts/jniLibs \
             build \
-            --manifest-path native/youcar-adblock/Cargo.toml \
             --release
 
       - name: Verify Android ELF outputs
